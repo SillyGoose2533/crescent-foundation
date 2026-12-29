@@ -85,23 +85,6 @@ function setLocalJSON(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds)) return "0:00";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
-function totalAyahsBeforeSurah(surahNumber) {
-  return state.surahs
-    .filter(surah => surah.number < surahNumber)
-    .reduce((total, surah) => total + surah.numberOfAyahs, 0);
-}
-
-function globalAyahNumber(surahNumber, ayahNumber) {
-  return totalAyahsBeforeSurah(surahNumber) + ayahNumber;
-}
-
 async function fetchJSON(url) {
   const response = await fetch(url);
 
@@ -195,389 +178,226 @@ function renderSurahList() {
   const filtered = state.surahs.filter(surah => {
     return (
       surah.englishName.toLowerCase().includes(query) ||
-      surah.englishNameTranslation.toLowerCase().includes(query) ||
-      String(surah.number).includes(query) ||
-      surah.name.includes(query)
+      surah.name.includes(query) ||
+      String(surah.number).includes(query)
     );
   });
 
-  if (!filtered.length) {
-    $("surahList").innerHTML =
-      '<div class="loading-state">No Surahs found.</div>';
-    return;
-  }
-
   $("surahList").innerHTML = filtered.map(surah => `
     <button
-      class="surah-item ${surah.number === state.selectedSurah ? "selected" : ""}"
+      class="surah-item ${surah.number === state.selectedSurah ? "active" : ""}"
       data-surah="${surah.number}"
       type="button"
     >
-      <span class="surah-index">${String(surah.number).padStart(2, "0")}</span>
+      <span class="surah-number">${surah.number}</span>
+
       <span class="surah-info">
         <strong>${escapeHTML(surah.englishName)}</strong>
-        <small>${escapeHTML(surah.englishNameTranslation)} · ${surah.numberOfAyahs} verses</small>
+        <small>${escapeHTML(surah.englishNameTranslation)}</small>
       </span>
+
       <span class="surah-arabic">${escapeHTML(surah.name)}</span>
     </button>
   `).join("");
 
-  $("surahList").querySelectorAll("[data-surah]").forEach(button => {
+  document.querySelectorAll(".surah-item").forEach(button => {
     button.addEventListener("click", () => {
       loadSurah(Number(button.dataset.surah));
-      $("sidebar").classList.remove("mobile-open");
     });
   });
 }
 
 /* =========================================================
-   LOAD SURAH
+   LOAD AND DISPLAY SURAH
    ========================================================= */
 
 async function loadSurah(surahNumber) {
-  if (state.isLoadingSurah) {
-    // Allow a newer selection to replace the previous request.
-  }
+  if (state.isLoadingSurah) return;
 
-  const requestSurah = surahNumber;
-  state.selectedSurah = surahNumber;
   state.isLoadingSurah = true;
+  state.selectedSurah = surahNumber;
 
   renderSurahList();
 
-  $("readerError").hidden = true;
-  $("verseList").innerHTML = '<div class="loading-state">Loading verses…</div>';
+  $("versesContainer").innerHTML =
+    '<div class="loading-state">Loading Qur’an verses…</div>';
 
-  const surah = state.surahs.find(item => item.number === surahNumber);
-
-  if (!surah) {
-    state.isLoadingSurah = false;
-    return;
-  }
-
-  $("surahNumber").textContent = String(surah.number).padStart(2, "0");
-  $("surahTitle").textContent = surah.englishName;
-  $("surahSubtitle").textContent =
-    `${surah.englishNameTranslation} · ${surah.numberOfAyahs} verses`;
-  $("surahMeaning").textContent = surah.englishNameTranslation;
-  $("surahIntro").querySelector("h2").textContent = surah.name;
-
-  $("bismillah").hidden = !shouldShowSeparateBismillah(surahNumber);
+  $("surahIntro").innerHTML = "";
 
   try {
+    const translation = state.currentTranslation;
+
     const [arabicData, translationData] = await Promise.all([
       fetchJSON(`${API_BASE}/surah/${surahNumber}/quran-uthmani`),
-      fetchJSON(`${API_BASE}/surah/${surahNumber}/${state.currentTranslation}`)
+      fetchJSON(`${API_BASE}/surah/${surahNumber}/${translation}`)
     ]);
 
-    // Prevent an older network response from replacing a newer selection.
-    if (requestSurah !== state.selectedSurah) return;
+    if (state.selectedSurah !== surahNumber) return;
 
     state.arabicVerses = arabicData.ayahs;
     state.translatedVerses = translationData.ayahs;
 
-    if (
-      shouldShowSeparateBismillah(surahNumber) &&
-      state.arabicVerses.length
-    ) {
-      state.arabicVerses[0] = {
-        ...state.arabicVerses[0],
-        text: removeLeadingBismillah(state.arabicVerses[0].text)
-      };
-    }
-
+    renderSurahIntro(arabicData);
     renderVerses();
+
+    $("readerTitle").textContent = arabicData.name;
+    $("readerSubtitle").textContent =
+      `${arabicData.englishName} · ${arabicData.englishNameTranslation}`;
+
+    $("readerVerseCount").textContent =
+      `${arabicData.numberOfAyahs} verses`;
+
+    $("readerRevelation").textContent =
+      arabicData.revelationType;
+
   } catch (error) {
-    if (requestSurah === state.selectedSurah) {
-      $("verseList").innerHTML = "";
-      $("readerError").textContent =
-        `Unable to load this Surah. ${error.message}. Please check your internet connection and try again.`;
-      $("readerError").hidden = false;
-    }
+    console.error("Surah loading error:", error);
+
+    $("versesContainer").innerHTML =
+      '<div class="loading-state">Unable to load this Surah. Please try again.</div>';
   } finally {
-    if (requestSurah === state.selectedSurah) {
-      state.isLoadingSurah = false;
-    }
+    state.isLoadingSurah = false;
   }
 }
 
-/* =========================================================
-   VERSE RENDERING
-   ========================================================= */
+function renderSurahIntro(data) {
+  const surah = data;
 
-function isBookmarked(surahNumber, ayahNumber) {
-  return state.bookmarks.some(bookmark =>
-    bookmark.surah_number === surahNumber &&
-    bookmark.ayah_number === ayahNumber
-  );
+  const bismillah = shouldShowSeparateBismillah(surah.number)
+    ? `<div class="bismillah">${BISMILLAH}</div>`
+    : "";
+
+  $("surahIntro").innerHTML = `
+    <div class="surah-intro-card">
+      <div class="surah-intro-arabic">${escapeHTML(surah.name)}</div>
+      <h2>${escapeHTML(surah.englishName)}</h2>
+      <p>${escapeHTML(surah.englishNameTranslation)}</p>
+      <span>${surah.revelationType} · ${surah.numberOfAyahs} verses</span>
+    </div>
+    ${bismillah}
+  `;
 }
 
 function renderVerses() {
-  if (!state.arabicVerses.length) {
-    $("verseList").innerHTML =
-      '<div class="loading-state">No verses available.</div>';
+  const arabic = state.arabicVerses;
+  const translated = state.translatedVerses;
+
+  if (!arabic.length || !translated.length) {
     return;
   }
 
-  $("verseList").innerHTML = state.arabicVerses.map((ayah, index) => {
-    const translation = state.translatedVerses[index];
-    const ayahNumber = ayah.numberInSurah;
-    const saved = isBookmarked(state.selectedSurah, ayahNumber);
+  $("versesContainer").innerHTML = arabic.map((ayah, index) => {
+    let arabicText = ayah.text;
+
+    if (
+      index === 0 &&
+      shouldShowSeparateBismillah(state.selectedSurah)
+    ) {
+      arabicText = removeLeadingBismillah(arabicText);
+    }
+
+    const translation = translated[index]?.text || "";
+
+    const isBookmarked = state.bookmarks.some(bookmark =>
+      bookmark.surah_number === state.selectedSurah &&
+      bookmark.ayah_number === ayah.numberInSurah
+    );
 
     return `
-      <article class="verse-card" id="ayah-${ayahNumber}">
-        <div class="verse-header">
-          <span class="verse-number">${state.selectedSurah}:${ayahNumber}</span>
+      <article class="verse-card" id="ayah-${ayah.numberInSurah}">
+
+        <div class="verse-top">
+          <span class="verse-number">
+            ${ayah.numberInSurah}
+          </span>
+
           <div class="verse-actions">
             <button
               class="verse-action"
-              data-action="play"
-              data-index="${index}"
               type="button"
-              aria-label="Play verse ${ayahNumber}"
-            >▶ Listen</button>
+              data-play="${ayah.numberInSurah}"
+              aria-label="Play verse"
+              title="Play verse"
+            >▶</button>
+
             <button
-              class="verse-action ${saved ? "saved" : ""}"
-              data-action="bookmark"
-              data-index="${index}"
+              class="verse-action ${isBookmarked ? "bookmarked" : ""}"
               type="button"
-            >${saved ? "♥ Saved" : "♡ Save"}</button>
+              data-bookmark="${ayah.numberInSurah}"
+              aria-label="Bookmark verse"
+              title="Bookmark verse"
+            >${isBookmarked ? "★" : "☆"}</button>
+
             <button
               class="verse-action"
-              data-action="read"
-              data-index="${index}"
               type="button"
-            >✓ Read</button>
+              data-mark-read="${ayah.numberInSurah}"
+              aria-label="Mark as read"
+              title="Mark as read"
+            >✓</button>
           </div>
         </div>
-        <p class="verse-arabic arabic">${escapeHTML(ayah.text)}</p>
-        <p class="verse-translation">${escapeHTML(translation?.text || "Translation unavailable.")}</p>
+
+        <div
+          class="verse-arabic"
+          style="font-size: ${state.arabicFontSize}px"
+          dir="rtl"
+        >
+          ${escapeHTML(arabicText)}
+        </div>
+
+        <div class="verse-translation">
+          ${escapeHTML(translation)}
+        </div>
+
       </article>
     `;
   }).join("");
 
-  $("verseList").querySelectorAll("[data-action]").forEach(button => {
+  document.querySelectorAll("[data-play]").forEach(button => {
     button.addEventListener("click", () => {
-      const index = Number(button.dataset.index);
-      const action = button.dataset.action;
-      const ayah = state.arabicVerses[index];
+      playAyah(
+        state.selectedSurah,
+        Number(button.dataset.play)
+      );
+    });
+  });
 
-      if (!ayah) return;
+  document.querySelectorAll("[data-bookmark]").forEach(button => {
+    button.addEventListener("click", () => {
+      toggleBookmark(
+        state.selectedSurah,
+        Number(button.dataset.bookmark)
+      );
+    });
+  });
 
-      if (action === "play") {
-        playAyah(state.selectedSurah, ayah.numberInSurah);
-      } else if (action === "bookmark") {
-        toggleBookmark(state.selectedSurah, ayah.numberInSurah);
-      } else if (action === "read") {
-        recordReading();
-        button.textContent = "✓ Read";
-        button.classList.add("saved");
-      }
+  document.querySelectorAll("[data-mark-read]").forEach(button => {
+    button.addEventListener("click", () => {
+      recordReading();
     });
   });
 }
 
 /* =========================================================
-   TRANSLATION AND FONT SETTINGS
+   TRANSLATION AND FONT CONTROLS
    ========================================================= */
 
 async function changeTranslation(edition) {
   state.currentTranslation = edition;
+
   await loadSurah(state.selectedSurah);
 }
 
 function changeArabicFontSize(amount) {
   state.arabicFontSize = Math.min(
-    54,
-    Math.max(24, state.arabicFontSize + amount)
+    60,
+    Math.max(20, state.arabicFontSize + amount)
   );
 
-  document.documentElement.style.setProperty(
-    "--arabic-size",
-    `${state.arabicFontSize}px`
-  );
-}
-
-/* =========================================================
-   AUDIO PLAYER
-   ========================================================= */
-
-function showAudioDock(title, subtitle) {
-  $("audioDock").hidden = false;
-  $("audioTitle").textContent = title;
-  $("audioSubtitle").textContent = subtitle;
-}
-
-function stopAudio() {
-  state.audio.pause();
-  state.audio.removeAttribute("src");
-  state.audio.load();
-
-  state.currentAudio = null;
-  state.currentAudioType = null;
-  state.currentAyahIndex = -1;
-
-  $("audioDock").hidden = true;
-}
-
-function playAyah(surahNumber, ayahNumber) {
-  const globalNumber = globalAyahNumber(surahNumber, ayahNumber);
-
-  state.currentAudioType = "ayah";
-  state.currentSurahAudio = surahNumber;
-  state.currentAyahIndex = ayahNumber - 1;
-
-  const url = `${AUDIO_BASE}/${AUDIO_AYAH_QUALITY}/${RECITER}/${globalNumber}.mp3`;
-
-  state.audio.src = url;
-  state.audio.load();
-
-  showAudioDock(
-    `Surah ${surahNumber}, Ayah ${ayahNumber}`,
-    "Mishary Rashid Alafasy"
-  );
-
-  state.audio.play().catch(() => {
-    $("audioSubtitle").textContent = "Unable to start playback. Try again.";
+  document.querySelectorAll(".verse-arabic").forEach(element => {
+    element.style.fontSize = `${state.arabicFontSize}px`;
   });
-}
-
-function playFullSurah(surahNumber) {
-  const url =
-    `https://cdn.islamic.network/quran/audio-surah/128/${RECITER}/${surahNumber}.mp3`;
-
-  state.currentAudioType = "surah";
-  state.currentSurahAudio = surahNumber;
-  state.currentAyahIndex = -1;
-
-  state.audio.src = url;
-  state.audio.load();
-
-  const surah = state.surahs.find(item => item.number === surahNumber);
-
-  showAudioDock(
-    surah ? surah.englishName : `Surah ${surahNumber}`,
-    "Full Surah · Mishary Rashid Alafasy"
-  );
-
-  state.audio.play().catch(() => {
-    $("audioSubtitle").textContent = "Unable to start playback. Try again.";
-  });
-}
-
-function playNextAyah() {
-  if (state.currentAudioType !== "ayah") return;
-
-  const currentSurah = state.surahs.find(
-    item => item.number === state.currentSurahAudio
-  );
-
-  if (!currentSurah) return;
-
-  const nextAyah = state.currentAyahIndex + 2;
-
-  if (nextAyah <= currentSurah.numberOfAyahs) {
-    playAyah(state.currentSurahAudio, nextAyah);
-    return;
-  }
-
-  if (state.currentSurahAudio < 114) {
-    playAyah(state.currentSurahAudio + 1, 1);
-  }
-}
-
-function playPreviousAyah() {
-  if (state.currentAudioType !== "ayah") return;
-
-  const previousAyah = state.currentAyahIndex;
-
-  if (previousAyah >= 1) {
-    playAyah(state.currentSurahAudio, previousAyah);
-    return;
-  }
-
-  if (state.currentSurahAudio > 1) {
-    const previousSurah = state.surahs.find(
-      item => item.number === state.currentSurahAudio - 1
-    );
-
-    if (previousSurah) {
-      playAyah(previousSurah.number, previousSurah.numberOfAyahs);
-    }
-  }
-}
-
-function updateAudioUI() {
-  const current = state.audio.currentTime || 0;
-  const duration = state.audio.duration || 0;
-
-  $("audioTime").textContent =
-    `${formatTime(current)} / ${formatTime(duration)}`;
-
-  $("audioSeek").value =
-    duration > 0 ? String((current / duration) * 100) : "0";
-
-  $("audioToggle").textContent = state.audio.paused ? "▶" : "Ⅱ";
-  $("audioToggle").setAttribute(
-    "aria-label",
-    state.audio.paused ? "Play" : "Pause"
-  );
-}
-
-function setupAudio() {
-  state.audio.addEventListener("timeupdate", updateAudioUI);
-  state.audio.addEventListener("loadedmetadata", updateAudioUI);
-  state.audio.addEventListener("play", updateAudioUI);
-  state.audio.addEventListener("pause", updateAudioUI);
-
-  state.audio.addEventListener("ended", () => {
-    if (state.currentAudioType === "ayah") {
-      if (state.repeatAyah) {
-        state.audio.currentTime = 0;
-        state.audio.play();
-      } else {
-        playNextAyah();
-      }
-    } else {
-      $("audioSubtitle").textContent = "Playback finished";
-      updateAudioUI();
-    }
-  });
-
-  $("audioToggle").addEventListener("click", () => {
-    if (!state.audio.src) return;
-
-    if (state.audio.paused) {
-      state.audio.play().catch(() => {});
-    } else {
-      state.audio.pause();
-    }
-  });
-
-  $("audioNext").addEventListener("click", () => {
-    if (state.currentAudioType === "ayah") {
-      playNextAyah();
-    } else {
-      playFullSurah(Math.min(114, state.currentSurahAudio + 1));
-    }
-  });
-
-  $("audioPrevious").addEventListener("click", () => {
-    if (state.currentAudioType === "ayah") {
-      playPreviousAyah();
-    } else {
-      playFullSurah(Math.max(1, state.currentSurahAudio - 1));
-    }
-  });
-
-  $("audioSeek").addEventListener("input", event => {
-    if (Number.isFinite(state.audio.duration)) {
-      state.audio.currentTime =
-        (Number(event.target.value) / 100) * state.audio.duration;
-    }
-  });
-
-  $("audioClose").addEventListener("click", stopAudio);
 }
 
 /* =========================================================
@@ -586,19 +406,49 @@ function setupAudio() {
 
 async function loadDailyAyah() {
   try {
-    const allAyahs = await fetchJSON(`${API_BASE}/quran/en.sahih`);
+    /*
+      The /quran/{edition} endpoint returns an array of Surahs.
+      Each Surah contains its own ayahs array; it does not return
+      one top-level ayahs array. Flatten the Surahs and attach
+      their identifying information to each ayah.
+    */
 
-    if (!Array.isArray(allAyahs.ayahs) || !allAyahs.ayahs.length) {
-      throw new Error("Daily verse unavailable.");
+    const quranData = await fetchJSON(`${API_BASE}/quran/en.sahih`);
+
+    let allAyahs = [];
+
+    if (Array.isArray(quranData?.surahs)) {
+      allAyahs = quranData.surahs.flatMap(surah =>
+        (Array.isArray(surah.ayahs) ? surah.ayahs : []).map(ayah => ({
+          ...ayah,
+          surah: {
+            number: surah.number,
+            englishName: surah.englishName,
+            name: surah.name
+          }
+        }))
+      );
+    } else if (Array.isArray(quranData?.ayahs)) {
+      // Fallback in case the API response format changes.
+      allAyahs = quranData.ayahs;
     }
 
-    const daysSinceEpoch = Math.floor(
-      Date.now() / 86400000
-    );
+    if (!allAyahs.length) {
+      throw new Error("The Qur'an API returned no verses.");
+    }
 
-    const selected = allAyahs.ayahs[
-      daysSinceEpoch % allAyahs.ayahs.length
-    ];
+    const daysSinceEpoch = Math.floor(Date.now() / 86400000);
+    const selected = allAyahs[daysSinceEpoch % allAyahs.length];
+
+    if (
+      !selected ||
+      !selected.number ||
+      !selected.numberInSurah ||
+      !selected.surah?.number ||
+      !selected.text
+    ) {
+      throw new Error("The selected verse is missing required information.");
+    }
 
     state.dailyAyah = selected;
 
@@ -606,8 +456,13 @@ async function loadDailyAyah() {
       `${API_BASE}/ayah/${selected.number}/quran-uthmani`
     );
 
+    if (!arabicData?.text) {
+      throw new Error("Arabic text could not be loaded.");
+    }
+
     $("dailyArabic").textContent = arabicData.text;
     $("dailyTranslation").textContent = selected.text;
+
     $("dailyReference").textContent =
       `${selected.surah.englishName} · ${selected.surah.number}:${selected.numberInSurah}`;
 
@@ -618,10 +473,15 @@ async function loadDailyAyah() {
     $("dailyBookmark").onclick = () => {
       toggleBookmark(selected.surah.number, selected.numberInSurah);
     };
+
   } catch (error) {
+    console.error("Daily verse loading error:", error);
+
     $("dailyArabic").textContent = "Unable to load today's verse.";
+
     $("dailyTranslation").textContent =
       "Please check your connection and refresh the page.";
+
     $("dailyReference").textContent = "";
   }
 }
@@ -684,6 +544,7 @@ async function toggleBookmark(surahNumber, ayahNumber) {
     }
 
     await loadBookmarksFromDatabase();
+
   } else {
     if (existing) {
       state.bookmarks = state.bookmarks.filter(bookmark =>
@@ -740,49 +601,65 @@ async function renderBookmarks() {
 
   if (!state.bookmarks.length) {
     $("bookmarksList").innerHTML =
-      '<p class="empty-bookmarks">You have not saved any verses yet.</p>';
+      '<p class="empty-bookmarks">You have no bookmarks yet.</p>';
     return;
   }
 
-  const rows = await Promise.all(
+  const items = await Promise.all(
     state.bookmarks.map(async bookmark => {
-      const details = await getAyahForBookmark(bookmark);
+      const info = await getAyahForBookmark(bookmark);
 
-      if (!details) return "";
+      if (!info) return "";
 
       return `
-        <div class="bookmark-row">
+        <div class="bookmark-item">
           <div>
-            <strong>${escapeHTML(details.surahName)}</strong>
-            <small>Ayah ${bookmark.ayah_number} · ${details.reference}</small>
+            <strong>${escapeHTML(info.surahName)}</strong>
+            <small>Ayah ${bookmark.ayah_number}</small>
           </div>
-          <button
-            type="button"
-            data-open-bookmark="${bookmark.surah_number}"
-            data-ayah="${bookmark.ayah_number}"
-          >Open verse →</button>
+
+          <div class="bookmark-actions">
+            <button
+              type="button"
+              data-open-bookmark="${bookmark.surah_number}"
+              data-open-ayah="${bookmark.ayah_number}"
+            >Open</button>
+
+            <button
+              type="button"
+              data-remove-bookmark="${bookmark.surah_number}"
+              data-remove-ayah="${bookmark.ayah_number}"
+            >Remove</button>
+          </div>
         </div>
       `;
     })
   );
 
-  $("bookmarksList").innerHTML = rows.join("");
+  $("bookmarksList").innerHTML = items.join("");
 
-  $("bookmarksList").querySelectorAll("[data-open-bookmark]").forEach(button => {
-    button.addEventListener("click", async () => {
-      const surahNumber = Number(button.dataset.openBookmark);
-      const ayahNumber = Number(button.dataset.ayah);
+  document.querySelectorAll("[data-open-bookmark]").forEach(button => {
+    button.addEventListener("click", () => {
+      const surah = Number(button.dataset.openBookmark);
+      const ayah = Number(button.dataset.openAyah);
 
       closeBookmarksModal();
 
-      if (state.selectedSurah !== surahNumber) {
-        await loadSurah(surahNumber);
-      }
-
-      document.getElementById(`ayah-${ayahNumber}`)?.scrollIntoView({
-        behavior: "smooth",
-        block: "center"
+      loadSurah(surah).then(() => {
+        document.getElementById(`ayah-${ayah}`)?.scrollIntoView({
+          behavior: "smooth",
+          block: "center"
+        });
       });
+    });
+  });
+
+  document.querySelectorAll("[data-remove-bookmark]").forEach(button => {
+    button.addEventListener("click", () => {
+      toggleBookmark(
+        Number(button.dataset.removeBookmark),
+        Number(button.dataset.removeAyah)
+      );
     });
   });
 }
@@ -797,126 +674,157 @@ function closeBookmarksModal() {
 }
 
 /* =========================================================
+   AUDIO
+   ========================================================= */
+
+function setupAudio() {
+  state.audio.addEventListener("ended", () => {
+    if (state.repeatAyah && state.currentAudio) {
+      state.audio.currentTime = 0;
+      state.audio.play();
+      return;
+    }
+
+    if (state.currentAudioType === "surah") {
+      return;
+    }
+
+    const nextIndex = state.currentAyahIndex + 1;
+
+    if (nextIndex < state.arabicVerses.length) {
+      playAyah(state.selectedSurah, nextIndex + 1);
+    }
+  });
+
+  state.audio.addEventListener("timeupdate", () => {
+    if (!state.audio.duration) return;
+
+    const progress =
+      (state.audio.currentTime / state.audio.duration) * 100;
+
+    $("audioProgress").style.width = `${progress}%`;
+
+    $("audioCurrentTime").textContent =
+      formatTime(state.audio.currentTime);
+
+    $("audioDuration").textContent =
+      formatTime(state.audio.duration);
+  });
+}
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return "0:00";
+
+  const minutes = Math.floor(seconds / 60);
+  const remaining = Math.floor(seconds % 60);
+
+  return `${minutes}:${String(remaining).padStart(2, "0")}`;
+}
+
+function showAudioDock(title) {
+  $("audioDock").hidden = false;
+  $("audioTitle").textContent = title;
+}
+
+async function playAyah(surahNumber, ayahNumber) {
+  const surah = state.surahs.find(
+    item => item.number === surahNumber
+  );
+
+  const ayah = state.arabicVerses.find(
+    item => item.numberInSurah === ayahNumber
+  );
+
+  const globalAyah = ayah?.number;
+
+  if (!globalAyah) {
+    console.error("Could not find the requested verse.");
+    return;
+  }
+
+  const audioURL =
+    `${AUDIO_BASE}/${AUDIO_AYAH_QUALITY}/${RECITER}/${globalAyah}.mp3`;
+
+  state.currentAudio = globalAyah;
+  state.currentAudioType = "ayah";
+  state.currentAyahIndex = ayahNumber - 1;
+
+  state.audio.src = audioURL;
+
+  showAudioDock(
+    `${surah?.englishName || "Qur'an"} · Ayah ${ayahNumber}`
+  );
+
+  try {
+    await state.audio.play();
+    $("audioPlayPause").textContent = "Ⅱ";
+  } catch (error) {
+    console.error("Audio playback error:", error);
+  }
+}
+
+async function playFullSurah(surahNumber) {
+  const surah = state.surahs.find(
+    item => item.number === surahNumber
+  );
+
+  const audioURL =
+    `https://cdn.islamic.network/quran/audio-surah/128/${RECITER}/${surahNumber}.mp3`;
+
+  state.currentAudio = surahNumber;
+  state.currentAudioType = "surah";
+  state.currentSurahAudio = surahNumber;
+
+  state.audio.src = audioURL;
+
+  showAudioDock(`${surah?.englishName || "Surah"} · Full Surah`);
+
+  try {
+    await state.audio.play();
+    $("audioPlayPause").textContent = "Ⅱ";
+  } catch (error) {
+    console.error("Surah audio playback error:", error);
+  }
+}
+
+function setupAudioControls() {
+  $("audioPlayPause").addEventListener("click", () => {
+    if (state.audio.paused) {
+      state.audio.play();
+      $("audioPlayPause").textContent = "Ⅱ";
+    } else {
+      state.audio.pause();
+      $("audioPlayPause").textContent = "▶";
+    }
+  });
+
+  $("audioClose").addEventListener("click", () => {
+    state.audio.pause();
+    state.audio.src = "";
+    $("audioDock").hidden = true;
+  });
+
+  $("audioSeek").addEventListener("click", event => {
+    if (!state.audio.duration) return;
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position = (event.clientX - rect.left) / rect.width;
+
+    state.audio.currentTime = position * state.audio.duration;
+  });
+}
+
+/* =========================================================
    READING PROGRESS
    ========================================================= */
 
-function loadLocalActivity() {
-  return getLocalJSON(STORAGE.activity, {});
-}
-
-async function loadActivityFromDatabase() {
-  if (!supabaseClient || !state.user) return null;
-
-  const { data, error } = await supabaseClient
-    .from("reading_activity")
-    .select("reading_date,ayah_count")
-    .eq("user_id", state.user.id);
-
-  if (error) {
-    console.error("Activity loading error:", error);
-    return null;
-  }
-
-  const activity = {};
-
-  (data || []).forEach(row => {
-    activity[row.reading_date] = row.ayah_count;
-  });
-
-  return activity;
-}
-
-async function recordReading() {
-  const date = todayKey();
-
-  if (state.user && supabaseClient) {
-    const { data, error } = await supabaseClient
-      .from("reading_activity")
-      .select("ayah_count")
-      .eq("user_id", state.user.id)
-      .eq("reading_date", date)
-      .maybeSingle();
-
-    if (error) {
-      console.error(error);
-      return;
-    }
-
-    const newCount = (data?.ayah_count || 0) + 1;
-
-    const { error: saveError } = await supabaseClient
-      .from("reading_activity")
-      .upsert({
-        user_id: state.user.id,
-        reading_date: date,
-        ayah_count: newCount
-      }, {
-        onConflict: "user_id,reading_date"
-      });
-
-    if (saveError) {
-      console.error(saveError);
-      return;
-    }
-  } else {
-    const activity = loadLocalActivity();
-    activity[date] = (activity[date] || 0) + 1;
-    setLocalJSON(STORAGE.activity, activity);
-  }
-
-  await updateProgressUI();
-}
-
-async function updateProgressUI() {
-  let activity = loadLocalActivity();
-
-  if (state.user && supabaseClient) {
-    const databaseActivity = await loadActivityFromDatabase();
-
-    if (databaseActivity) {
-      activity = databaseActivity;
-    }
-  }
-
-  const todayCount = activity[todayKey()] || 0;
-
-  let streak = 0;
-  const date = new Date();
-
-  if (!activity[todayKey()]) {
-    date.setDate(date.getDate() - 1);
-  }
-
-  while (true) {
-    const key = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, "0"),
-      String(date.getDate()).padStart(2, "0")
-    ].join("-");
-
-    if (!activity[key]) break;
-
-    streak++;
-    date.setDate(date.getDate() - 1);
-  }
-
-  const goal = getDailyGoal();
-
-  $("versesRead").textContent = todayCount;
-  $("streakCount").textContent = `${streak} ${streak === 1 ? "day" : "days"}`;
-  $("bookmarkCount").textContent = state.bookmarks.length;
-  $("dailyGoal").value = goal;
-
-  const percent = Math.min(100, (todayCount / goal) * 100);
-
-  $("goalProgress").style.width = `${percent}%`;
-  $("goalStatus").textContent =
-    `${todayCount} of ${goal} verses read today`;
-}
-
 function getDailyGoal() {
   const value = Number(localStorage.getItem(STORAGE.goal) || 10);
-  return Math.min(500, Math.max(1, Number.isFinite(value) ? value : 10));
+
+  return Math.min(
+    500,
+    Math.max(1, Number.isFinite(value) ? value : 10)
+  );
 }
 
 async function saveDailyGoal() {
@@ -943,6 +851,95 @@ async function saveDailyGoal() {
   }
 
   updateProgressUI();
+}
+
+async function recordReading() {
+  if (state.user && supabaseClient) {
+    const date = todayKey();
+
+    const { data, error } = await supabaseClient
+      .from("reading_activity")
+      .select("id,ayah_count")
+      .eq("user_id", state.user.id)
+      .eq("reading_date", date)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Reading activity error:", error);
+      return;
+    }
+
+    if (data) {
+      const { error: updateError } = await supabaseClient
+        .from("reading_activity")
+        .update({
+          ayah_count: data.ayah_count + 1
+        })
+        .eq("id", data.id);
+
+      if (updateError) console.error(updateError);
+
+    } else {
+      const { error: insertError } = await supabaseClient
+        .from("reading_activity")
+        .insert({
+          user_id: state.user.id,
+          reading_date: date,
+          ayah_count: 1
+        });
+
+      if (insertError) console.error(insertError);
+    }
+
+  } else {
+    const activity = getLocalJSON(STORAGE.activity, {});
+    const date = todayKey();
+
+    activity[date] = (activity[date] || 0) + 1;
+
+    setLocalJSON(STORAGE.activity, activity);
+  }
+
+  updateProgressUI();
+}
+
+async function updateProgressUI() {
+  const goal = getDailyGoal();
+
+  $("dailyGoal").value = goal;
+
+  let completed = 0;
+
+  if (state.user && supabaseClient) {
+    const { data, error } = await supabaseClient
+      .from("reading_activity")
+      .select("ayah_count")
+      .eq("user_id", state.user.id)
+      .eq("reading_date", todayKey())
+      .maybeSingle();
+
+    if (!error && data) {
+      completed = data.ayah_count;
+    }
+
+  } else {
+    const activity = getLocalJSON(STORAGE.activity, {});
+    completed = activity[todayKey()] || 0;
+  }
+
+  const percentage = Math.min(
+    100,
+    Math.round((completed / goal) * 100)
+  );
+
+  $("progressCount").textContent = `${completed} / ${goal}`;
+  $("progressBar").style.width = `${percentage}%`;
+  $("progressPercentage").textContent = `${percentage}%`;
+
+  $("goalStatus").textContent =
+    percentage >= 100
+      ? "Daily reading goal completed!"
+      : "Keep going!";
 }
 
 /* =========================================================
@@ -1021,8 +1018,11 @@ async function handleAuthSubmit(event) {
     } else {
       $("authMessage").textContent = "Signed in successfully.";
     }
+
   } catch (error) {
-    $("authMessage").textContent = error.message || "Authentication failed.";
+    $("authMessage").textContent =
+      error.message || "Authentication failed.";
+
   } finally {
     $("authSubmit").disabled = false;
   }
@@ -1065,6 +1065,7 @@ async function signOut() {
   }
 
   state.user = null;
+
   loadLocalBookmarks();
   updateAuthUI();
   renderVerses();
@@ -1094,37 +1095,38 @@ async function loadUserData() {
 
 function setupAuth() {
   if (!supabaseClient) {
-    $("authMessage").textContent =
-      "Authentication service could not be initialized.";
+    updateAuthUI();
     return;
   }
 
-  supabaseClient.auth.getSession().then(({ data, error }) => {
-    if (error) console.error(error);
-
+  supabaseClient.auth.getSession().then(async ({ data }) => {
     state.user = data.session?.user || null;
+
     updateAuthUI();
 
     if (state.user) {
-      loadUserData();
+      await loadUserData();
+    } else {
+      loadLocalBookmarks();
+      renderVerses();
+      renderBookmarks();
+      updateProgressUI();
     }
   });
 
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
+  supabaseClient.auth.onAuthStateChange(async (_event, session) => {
     state.user = session?.user || null;
 
-    setTimeout(() => {
-      updateAuthUI();
+    updateAuthUI();
 
-      if (state.user) {
-        loadUserData();
-      } else {
-        loadLocalBookmarks();
-        renderVerses();
-        renderBookmarks();
-        updateProgressUI();
-      }
-    }, 0);
+    if (state.user) {
+      await loadUserData();
+    } else {
+      loadLocalBookmarks();
+      renderVerses();
+      renderBookmarks();
+      updateProgressUI();
+    }
   });
 }
 
@@ -1189,6 +1191,14 @@ function setupEvents() {
       });
     });
   });
+
+  if ($("playSurah")) {
+    $("playSurah").addEventListener("click", () => {
+      playFullSurah(state.selectedSurah);
+    });
+  }
+
+  setupAudioControls();
 }
 
 /* =========================================================
@@ -1209,6 +1219,7 @@ async function initialize() {
   $("footerYear").textContent = new Date().getFullYear();
 
   loadLocalBookmarks();
+
   setupAudio();
   setupEvents();
   setupAuth();
