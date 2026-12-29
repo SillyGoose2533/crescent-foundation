@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="The Crescent Foundation - Read and listen to the Holy Qur'an.">
+  <title>The Crescent Foundation</title>
+
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://api.alquran.cloud">
+  <link rel="preconnect" href="https://cdn.islamic.network">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body>
+  <header class="header">
+    <div class="container nav-container">
+      <a href="#home" class="logo">☾ The Crescent Foundation</a>
+
+      <nav class="navigation">
+        <a href="#home">Home</a>
+        <a href="#daily">Daily Qur'an</a>
+        <a href="#quran">Qur'an</a>
+        <a href="#account">Account</a>
+        <a href="#about">About</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="home">
+      <div class="hero-content">
+        <p class="eyebrow">THE CRESCENT FOUNDATION</p>
+        <h1>The Holy Qur'an</h1>
+        <p class="hero-description">
+          Read, reflect, and listen to the words of Allah.
+        </p>
+        <a href="#quran" class="primary-button">Read the Qur'an</a>
+      </div>
+    </section>
+
+    <!-- DAILY QUR'AN -->
+    <section class="daily-section" id="daily">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">A MOMENT OF REFLECTION</p>
+          <h2>Daily Qur'an</h2>
+          <p>A new ayah to read and reflect on each day.</p>
+        </div>
+
+        <article class="daily-card">
+          <div class="daily-card-top">
+            <span class="eyebrow">AYAH OF THE DAY</span>
+            <span id="dailyReference">Loading...</span>
+          </div>
+
+          <p id="dailyArabic" class="daily-arabic" lang="ar" dir="rtl">
+            جاري التحميل...
+          </p>
+
+          <p id="dailyTranslation" class="daily-translation">
+            Loading today's ayah...
+          </p>
+
+          <div class="daily-actions">
+            <button id="dailyPlay" class="secondary-button" type="button">
+              ▶ Listen
+            </button>
+
+            <button id="dailyBookmark" class="secondary-button" type="button">
+              ☆ Bookmark
+            </button>
+          </div>
+
+          <p id="dailyStatus" class="small-status"></p>
+        </article>
+
+        <div class="progress-grid">
+          <article class="progress-card">
+            <p class="eyebrow">DAILY READING GOAL</p>
+
+            <h3>
+              <span id="todayRead">0</span> /
+              <span id="goalDisplay">5</span> ayahs
+            </h3>
+
+            <div class="progress-track">
+              <div id="goalProgress" class="progress-fill"></div>
+            </div>
+
+            <label for="goalInput">Your daily goal</label>
+
+            <div class="goal-editor">
+              <input
+                id="goalInput"
+                type="number"
+                min="1"
+                max="200"
+                value="5"
+              >
+
+              <button id="saveGoal" class="small-button" type="button">
+                Save
+              </button>
+            </div>
+          </article>
+
+          <article class="progress-card">
+            <p class="eyebrow">READING STREAK</p>
+            <h3><span id="streakCount">0</span> days</h3>
+            <p class="muted">
+              Consecutive days with reading activity.
+            </p>
+          </article>
+
+          <article class="progress-card">
+            <p class="eyebrow">YOUR BOOKMARKS</p>
+            <h3><span id="bookmarkCount">0</span> saved ayahs</h3>
+
+            <button id="showBookmarks" class="text-button" type="button">
+              View bookmarks →
+            </button>
+          </article>
+        </div>
+
+        <div id="bookmarksPanel" class="bookmarks-panel hidden">
+          <div class="panel-heading">
+            <h3>Saved ayahs</h3>
+            <button id="closeBookmarks" class="text-button" type="button">
+              Close
+            </button>
+          </div>
+
+          <div id="bookmarksList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACCOUNT -->
+    <section class="account-section" id="account">
+      <div class="container account-container">
+        <div class="section-heading">
+          <p class="eyebrow">YOUR PERSONAL SPACE</p>
+          <h2>Your Account</h2>
+          <p>
+            Sign in to sync your bookmarks and reading progress.
+          </p>
+        </div>
+
+        <div id="authPanel" class="account-card">
+          <div class="auth-tabs">
+            <button id="loginTab" class="auth-tab active" type="button">
+              Log in
+            </button>
+
+            <button id="signupTab" class="auth-tab" type="button">
+              Create account
+            </button>
+          </div>
+
+          <form id="authForm">
+            <label for="emailInput">Email address</label>
+            <input
+              id="emailInput"
+              type="email"
+              autocomplete="email"
+              required
+            >
+
+            <label for="passwordInput">Password</label>
+            <input
+              id="passwordInput"
+              type="password"
+              minlength="8"
+              autocomplete="current-password"
+              required
+            >
+
+            <button
+              id="authSubmit"
+              class="primary-button full-button"
+              type="submit"
+            >
+              Log in
+            </button>
+          </form>
+
+          <button id="resetPassword" class="text-button" type="button">
+            Forgot password?
+          </button>
+
+          <p id="authMessage" class="small-status" aria-live="polite"></p>
+        </div>
+
+        <div id="signedInPanel" class="account-card hidden">
+          <p class="eyebrow">SIGNED IN</p>
+          <h3 id="signedInEmail"></h3>
+
+          <p class="muted">
+            Your bookmarks and reading progress are linked to this account.
+          </p>
+
+          <button id="logoutButton" class="secondary-button" type="button">
+            Log out
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUR'AN READER -->
+    <section class="quran-section" id="quran">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">THE HOLY BOOK</p>
+          <h2>Qur'an Reader</h2>
+          <p>Explore all 114 Surahs in Arabic and English.</p>
+        </div>
+
+        <div class="reader-controls">
+          <div class="control-group">
+            <label for="surahSelect">Select a Surah</label>
+            <select id="surahSelect">
+              <option value="">Loading Surahs...</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="searchInput">Search verses</label>
+            <input
+              type="search"
+              id="searchInput"
+              placeholder="Search Arabic or English..."
+              autocomplete="off"
+            >
+          </div>
+        </div>
+
+        <div class="surah-information">
+          <h3 id="surahName">Loading...</h3>
+          <p id="surahDetails">Please wait while the Qur'an loads.</p>
+        </div>
+
+        <!-- Separate opening Bismillah -->
+        <div id="bismillah" class="bismillah" lang="ar" dir="rtl">
+          بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
+        </div>
+
+        <div id="loadingMessage" class="message">
+          Loading Qur'an...
+        </div>
+
+        <div id="errorMessage" class="message error-message hidden">
+          Unable to load the Qur'an. Please check your internet connection.
+        </div>
+
+        <div id="versesContainer" class="verses-container"></div>
+
+        <p id="noResults" class="message hidden">
+          No matching verses were found.
+        </p>
+
+        <!-- FULL-SURAH AUDIO PLAYER -->
+        <section class="audio-player" aria-label="Qur'an audio player">
+          <div class="audio-heading">
+            <div>
+              <p class="eyebrow">RECITATION</p>
+              <h3 id="audioSurahName">Surah Al-Fatihah</h3>
+            </div>
+
+            <span id="audioStatus" class="audio-status">Ready</span>
+          </div>
+
+          <div class="audio-settings">
+            <label for="reciterSelect">Reciter</label>
+
+            <select id="reciterSelect">
+              <option value="ar.alafasy">
+                Mishary Rashid Alafasy
+              </option>
+            </select>
+          </div>
+
+          <audio id="quranAudio" preload="none"></audio>
+
+          <div class="audio-controls">
+            <button
+              id="previousAudio"
+              class="audio-button"
+              type="button"
+              aria-label="Previous Surah"
+            >|◀</button>
+
+            <button
+              id="playAudio"
+              class="play-button"
+              type="button"
+              aria-label="Play recitation"
+            >▶</button>
+
+            <button
+              id="nextAudio"
+              class="audio-button"
+              type="button"
+              aria-label="Next Surah"
+            >▶|</button>
+          </div>
+
+          <div class="audio-progress">
+            <span id="audioCurrentTime">0:00</span>
+
+            <input
+              type="range"
+              id="audioSeek"
+              min="0"
+              max="100"
+              value="0"
+              step="0.1"
+              aria-label="Audio progress"
+            >
+
+            <span id="audioDuration">0:00</span>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="about-section" id="about">
+      <div class="container about-content">
+        <p class="eyebrow">OUR PURPOSE</p>
+        <h2>About The Crescent Foundation</h2>
+
+        <p>
+          The Crescent Foundation aims to make the Holy Qur'an accessible
+          through a simple reading and listening experience.
+        </p>
+
+        <p>
+          May this platform encourage reflection, learning, and a stronger
+          connection with the Qur'an.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>☾ The Crescent Foundation</p>
+      <p class="footer-note">May Allah guide us all.</p>
+    </div>
+  </footer>
+
+  <!-- AYAH AUDIO PLAYER -->
+  <audio id="ayahAudio" preload="none"></audio>
+
+  <script src="script.js"></script>
+</body>
+</html>
